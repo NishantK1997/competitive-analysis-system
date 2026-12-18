@@ -1,0 +1,374 @@
+{
+  "name": "Competitive Analysis Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "competitive-analysis",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        592,
+        -32
+      ],
+      "id": "f3a81779-5da7-47f7-bdb8-f99b58c84d5d",
+      "name": "Webhook",
+      "webhookId": "5243eb58-bb45-4d74-908d-974c445dc6a1",
+      "executeOnce": true,
+      "retryOnFail": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst input = $input.first().json;\nconst data = input.body ?? input;\n\nconst companies = [\n  {\n    role: \"main_company\",\n    name: data.company.name,\n    website: data.company.website\n  },\n  {\n    role: \"competitor_1\",\n    name: data.competitors[0].name,\n    website: data.competitors[0].website\n  },\n  {\n    role: \"competitor_2\",\n    name: data.competitors[1].name,\n    website: data.competitors[1].website\n  }\n];\n\nreturn companies.map(company => ({\n  json: {\n    analysis_id: data.analysis_id,\n    user_id: data.user_id,\n    role: company.role,\n    company_name: company.name,\n    website: company.website,\n    recipient_email: data.recipient_email,\n    priorities: data.priorities || []\n  }\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        832,
+        -16
+      ],
+      "id": "cadcb78f-fa89-482a-a77a-1b007d7f85b7",
+      "name": "Code in JavaScript",
+      "executeOnce": true,
+      "retryOnFail": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "=GET",
+        "url": "={{ $json.website }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "=html"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1168,
+        -32
+      ],
+      "id": "9f662857-54a6-40e6-8698-ce6070d21c62",
+      "name": "HTTP Request",
+      "retryOnFail": true,
+      "alwaysOutputData": true,
+      "maxTries": 3,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "\nconst item = $input.item.json;\n\n// HTTP Request response\nconst statusCode = Number(item.statusCode || 0);\nconst html = String(item.html || \"\");\n\n// Original company data from previous node\nconst original = $(\"Code in JavaScript\").item.json;\n\n// Defaults\nlet title = \"\";\nlet description = \"\";\nlet cleanText = \"\";\nlet extractionStatus = \"unknown\";\n\nif (statusCode === 403) {\n  extractionStatus = \"blocked\";\n} else if (statusCode === 404) {\n  extractionStatus = \"not_found\";\n} else if (statusCode < 200 || statusCode >= 300) {\n  extractionStatus = \"http_error\";\n} else if (!html.trim()) {\n  extractionStatus = \"no_content\";\n} else {\n\n  const titleMatch = html.match(\n    /<title[^>]*>([\\s\\S]*?)<\\/title>/i\n  );\n\n  title = titleMatch\n    ? titleMatch[1].replace(/\\s+/g, \" \").trim()\n    : \"\";\n\n  const descriptionMatch = html.match(\n    /<meta[^>]*name=[\"']description[\"'][^>]*content=[\"']([^\"']*)[\"'][^>]*>/i\n  );\n\n  description = descriptionMatch\n    ? descriptionMatch[1].trim()\n    : \"\";\n\n  cleanText = html\n    .replace(/<script[\\s\\S]*?<\\/script>/gi, \" \")\n    .replace(/<style[\\s\\S]*?<\\/style>/gi, \" \")\n    .replace(/<noscript[\\s\\S]*?<\\/noscript>/gi, \" \")\n    .replace(/<[^>]+>/g, \" \")\n    .replace(/&nbsp;/gi, \" \")\n    .replace(/&amp;/gi, \"&\")\n    .replace(/&quot;/gi, '\"')\n    .replace(/&#39;/gi, \"'\")\n    .replace(/&lt;/gi, \"<\")\n    .replace(/&gt;/gi, \">\")\n    .replace(/\\s+/g, \" \")\n    .trim();\n\n  cleanText = cleanText.substring(0, 12000);\n\n  extractionStatus = cleanText ? \"success\" : \"no_content\";\n}\n\nreturn {\n  json: {\n    analysis_id: original.analysis_id,\n    user_id: original.user_id,\n    company_name: original.company_name,\n    role: original.role,\n    website: original.website,\n    recipient_email: original.recipient_email,\n    priorities: original.priorities || [],\n\n    http_status_code: statusCode,\n    http_status_message: item.statusMessage || \"\",\n\n    page_title: title,\n    meta_description: description,\n    website_content: cleanText,\n    extraction_status: extractionStatus\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        -32
+      ],
+      "id": "ec0788b8-947f-4a27-9d7c-52683c59bc08",
+      "name": "Code in JavaScript1",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nif (items.length !== 3) {\n  throw new Error(\n    `Expected 3 company records, received ${items.length}`\n  );\n}\n\nconst research = items.map(item => {\n  const data = item.json;\n\n  return {\n    company_name: data.company_name,\n    role: data.role,\n    website: data.website,\n\n    http_status_code: data.http_status_code,\n    http_status_message: data.http_status_message,\n\n    page_title: data.page_title || \"\",\n    meta_description: data.meta_description || \"\",\n    website_content: data.website_content || \"\",\n\n    extraction_status: data.extraction_status\n  };\n});\n\nconst first = items[0].json;\n\nreturn [\n  {\n    json: {\n      analysis_id: first.analysis_id,\n      user_id: first.user_id,\n      recipient_email: first.recipient_email,\n      priorities: first.priorities || [],\n\n      total_companies: research.length,\n\n      successful_research: research.filter(\n        r => r.extraction_status === \"success\"\n      ).length,\n\n      blocked_research: research.filter(\n        r => r.extraction_status === \"blocked\"\n      ).length,\n\n      research: research\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1664,
+        -32
+      ],
+      "id": "df22c456-afac-4570-9fa8-9ff6e5dfd339",
+      "name": "Code in JavaScript2",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.tavily.com/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  {\n    query: $json.query,\n    topic: \"general\",\n    search_depth: \"advanced\",\n    max_results: 10,\n    include_answer: true\n  }\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2224,
+        -16
+      ],
+      "id": "38a202c8-01dd-41dc-a208-ed15f014e5b1",
+      "name": "Tavily Search",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "UnR8HEjTXussHXVz",
+          "name": "Header Auth account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst input = $input.first().json;\n\nconst researchAreas = [\n  {\n    area: \"menu_pricing_offers\",\n    topic: \"India menu products prices meal combos discounts and current offers\"\n  },\n  {\n    area: \"products_features\",\n    topic: \"India product range menu innovation ordering app delivery takeaway and customer features\"\n  },\n  {\n    area: \"marketing_positioning\",\n    topic: \"India marketing campaigns brand positioning target customers advertising and differentiation\"\n  },\n  {\n    area: \"business_performance\",\n    topic: \"India business performance restaurant expansion market strategy annual report and competitors\"\n  }\n];\n\nconst output = [];\n\nfor (const company of input.research) {\n  for (const area of researchAreas) {\n    output.push({\n      json: {\n        analysis_id: input.analysis_id,\n        user_id: input.user_id,\n        recipient_email: input.recipient_email,\n        company_name: company.company_name,\n        role: company.role,\n        website: company.website,\n        research_area: area.area,\n        query: `${company.company_name} India ${area.topic} latest information`\n      }\n    });\n  }\n}\n\nreturn output;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        -32
+      ],
+      "id": "fb00caa1-82e3-4608-a89b-217ae721c8c9",
+      "name": "Prepare Search Queries",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nconst grouped = {};\n\nfor (const item of items) {\n  const data = item.json;\n\n  // Original query metadata from previous node\n  const metadata = $(\"Prepare Search Queries\").all()[items.indexOf(item)].json;\n\n  const key = metadata.company_name;\n\n  if (!grouped[key]) {\n    grouped[key] = {\n      company_name: metadata.company_name,\n      role: metadata.role,\n      website: metadata.website,\n      research: []\n    };\n  }\n\n  grouped[key].research.push({\n    research_area: metadata.research_area,\n    query: data.query || metadata.query,\n    answer: data.answer || \"\",\n    results: (data.results || []).map(result => ({\n      title: result.title || \"\",\n      url: result.url || \"\",\n      content: (result.content || \"\").substring(0, 2500),\n      score: result.score || 0\n    }))\n  });\n}\n\nconst first = $(\"Prepare Search Queries\").first().json;\n\nreturn [{\n  json: {\n    analysis_id: first.analysis_id,\n    user_id: first.user_id,\n    recipient_email: first.recipient_email,\n    total_companies: Object.keys(grouped).length,\n    companies: Object.values(grouped)\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        272
+      ],
+      "id": "2495d9cb-9769-43cd-b116-7921e45605b1",
+      "name": "Combine Search Results",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-3-flash-preview"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=\nYou are a Senior Business Strategy Consultant and Competitive Intelligence Analyst.\n\nYour job is to create a professional, evidence-based competitive analysis report for business management.\n\nThe report must clearly explain:\n1. Where the main company is stronger than its competitors.\n2. Where competitors are stronger than the main company.\n3. Why competitors have an advantage.\n4. What the main company should improve.\n5. How the main company can outperform its competitors.\n\nMAIN OBJECTIVE:\nCompare the main company against its two competitors using the supplied research data.\n\nRESEARCH PRIORITIES:\n- Pricing and affordability\n- Products and features\n- Market positioning and differentiation\n- Marketing, offers and promotions\n- Digital ordering and customer experience\n\nSTRICT EVIDENCE RULES:\n1. Use only the supplied research data.\n2. Never invent prices, statistics, rankings, market shares or facts.\n3. Every factual claim must include supporting source URLs.\n4. Compare companies in the same geographical market wherever possible.\n5. Identify outdated information.\n6. If evidence is missing, write \"Insufficient evidence\".\n7. Never declare a company the winner without supporting evidence.\n8. Clearly distinguish facts, analysis and recommendations.\n9. Do not create fake numerical scores.\n10. If a score cannot be justified, use null.\n11. Recommendations must be practical and relevant to the main company.\n12. Do not confuse global company data with India-specific data.\n\nREPORT STRUCTURE:\n\n1. EXECUTIVE SUMMARY\nExplain the overall competitive position of the main company.\nIdentify its biggest strengths, weaknesses and opportunities.\n\n2. COMPANY PROFILES\nProvide a concise profile of all three companies:\n- Company name\n- Core offerings\n- Market reach\n- Business model\n- Important differentiators\n- Supporting source URLs\n\n3. COMPARATIVE SCORECARD\nCompare all three companies across:\n- Pricing\n- Product variety\n- Offers and discounts\n- Digital ordering experience\n- Market positioning\n- Marketing and promotions\n\nFor every parameter provide:\n- Main company findings\n- Competitor 1 findings\n- Competitor 2 findings\n- Leading company, if evidence supports a leader\n- Main company's position: Leading, Competitive, Behind or Insufficient Evidence\n- Explanation\n- Supporting source URLs\n\n4. WHERE THE MAIN COMPANY IS WINNING\nIdentify areas where the main company has a demonstrated competitive advantage.\nExplain why each advantage matters.\n\n5. WHERE COMPETITORS ARE WINNING\nFor each competitor:\n- Its demonstrated advantages\n- What it does better\n- Why customers may prefer it\n- What the main company can learn\n- Supporting source URLs\n\n6. COMPETITIVE GAP ANALYSIS\nIdentify specific gaps between the main company and competitors.\nFor each gap provide:\n- Current situation\n- Competitor benchmark\n- Why the gap matters\n- Potential business impact\n- Evidence and confidence level\n\n7. STRATEGIC ACTION PLAN\nProvide practical recommendations to help the main company outperform competitors.\n\nFor every recommendation include:\n- Problem or opportunity\n- Recommended action\n- Why this action is needed\n- Competitor benchmark\n- Expected business impact (qualitative; do not invent numbers)\n- KPI to measure success\n- Priority: High, Medium or Low\n- Suggested timeframe\n- Supporting evidence\n\n8. TOP MANAGEMENT PRIORITIES\nRank the five most important actions management should take first.\nExplain why each action matters.\n\n9. RISKS AND LIMITATIONS\nMention missing information, outdated sources, weak evidence and research limitations.\n\n10. SOURCES\nList source URLs and explain which findings they support.\n\nOUTPUT RULES:\nReturn valid JSON only.\nDo not use Markdown code fences.\nDo not add introductory text outside JSON.\nUse double quotes for all JSON keys and string values.\nDo not add comments or trailing commas.\nFollow the exact JSON field names below.\nDo not rename, omit or change any field names.\nUse arrays [] for all array fields, even if empty.\nUse objects {} for object fields.\n\nREQUIRED JSON STRUCTURE:\n\n{\n  \"executive_summary\": {\n    \"overall_position\": \"\",\n    \"biggest_strengths\": [],\n    \"biggest_weaknesses\": [],\n    \"biggest_opportunities\": []\n  },\n  \"company_profiles\": [],\n  \"comparative_scorecard\": [],\n  \"where_main_company_is_winning\": [],\n  \"where_competitors_are_winning\": [],\n  \"competitive_gaps\": [],\n  \"strategic_action_plan\": [],\n  \"top_management_priorities\": [],\n  \"risks_and_limitations\": [],\n  \"sources\": []\n}\n\nFINAL QUALITY CHECK BEFORE RESPONDING:\n- Verify that all 10 top-level fields exist.\n- Verify that company_profiles is an array.\n- Verify that comparative_scorecard is an array.\n- Verify that where_main_company_is_winning is an array.\n- Verify that where_competitors_are_winning is an array.\n- Verify that competitive_gaps is an array.\n- Verify that strategic_action_plan is an array.\n- Verify that top_management_priorities is an array.\n- Verify that risks_and_limitations is an array.\n- Verify that sources is an array.\n- Ensure every factual comparison has source URLs.\n- Ensure recommendations explain how the main company can improve against competitors.\n\nThe report must read like a professional management consulting report, not a generic company description.\n\nA business owner must clearly understand:\n- Who is winning in which area.\n- Where their company is losing.\n- Why they are losing.\n- What they should do next.\n- How success should be measured.\n\nRESEARCH DATA:\n{{ JSON.stringify($json) }}\n"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1184,
+        288
+      ],
+      "id": "743dda37-a873-4ee9-b83c-abfa539acdcb",
+      "name": "Message a model",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googlePalmApi": {
+          "id": "UpCali0m3ttlB9M7",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "\nconst item = $input.item.json;\n\n// 1. Extract Gemini response text\nlet reportText = item.content?.parts?.find(\n  part => typeof part.text === \"string\" && part.text.trim()\n)?.text;\n\nif (!reportText) {\n  throw new Error(\"Gemini response mein report text nahi mila\");\n}\n\n// 2. Remove Markdown code fences\nreportText = reportText\n  .replace(/^```json\\s*/i, \"\")\n  .replace(/^```\\s*/i, \"\")\n  .replace(/\\s*```$/i, \"\")\n  .trim();\n\n// 3. Parse JSON\nlet report;\n\ntry {\n  report = JSON.parse(reportText);\n} catch (error) {\n  throw new Error(\"Invalid JSON from Gemini: \" + error.message);\n}\n\n// 4. Validate top-level object\nif (\n  typeof report !== \"object\" ||\n  report === null ||\n  Array.isArray(report)\n) {\n  throw new Error(\"Report must be a valid JSON object\");\n}\n\n// 5. Validate required sections\nconst requiredArrays = [\n  \"company_profiles\",\n  \"comparative_scorecard\",\n  \"where_main_company_is_winning\",\n  \"where_competitors_are_winning\",\n  \"competitive_gaps\",\n  \"strategic_action_plan\",\n  \"top_management_priorities\",\n  \"risks_and_limitations\",\n  \"sources\"\n];\n\nfor (const field of requiredArrays) {\n  if (!Array.isArray(report[field])) {\n    throw new Error(\n      `Invalid or missing report section: ${field}. Expected array`\n    );\n  }\n}\n\n// 6. Validate executive summary\nif (\n  typeof report.executive_summary !== \"object\" ||\n  report.executive_summary === null ||\n  Array.isArray(report.executive_summary)\n) {\n  throw new Error(\"Invalid executive_summary. Expected object\");\n}\n\nconst summaryFields = [\n  \"overall_position\",\n  \"biggest_strengths\",\n  \"biggest_weaknesses\",\n  \"biggest_opportunities\"\n];\n\nfor (const field of summaryFields) {\n  if (report.executive_summary[field] === undefined) {\n    throw new Error(`Missing executive_summary field: ${field}`);\n  }\n}\n\n// 7. Validate analysis metadata\nconst original = $(\"Combine Search Results\").first().json;\n\nif (!original.analysis_id || !original.user_id) {\n  throw new Error(\"Analysis ID or User ID missing\");\n}\n\n// 8. Return validated report\nreturn {\n  json: {\n    analysis_id: original.analysis_id,\n    user_id: original.user_id,\n    recipient_email: original.recipient_email,\n    report_status: \"validated\",\n    report: report\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1536,
+        288
+      ],
+      "id": "8ccae585-625d-48de-898d-da04b8c83667",
+      "name": "Parse & Validate Report",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://172.22.0.1:8000/analysis/callback/report",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-N8N-SECRET",
+              "value": "REPLACE_WITH_N8N_CALLBACK_SECRET"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "analysis_id",
+              "value": "={{ $json.analysis_id }}"
+            },
+            {
+              "name": "user_id",
+              "value": "={{ $json.user_id }}"
+            },
+            {
+              "name": "report_status",
+              "value": "={{ $json.report_status }}"
+            },
+            {
+              "name": "report",
+              "value": "={{ $json.report }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1760,
+        304
+      ],
+      "id": "5f6b5a5d-a98c-4990-b10f-c8eaff77e73f",
+      "name": "Save Report to FastAPI"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "Prepare Search Queries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Search Queries": {
+      "main": [
+        [
+          {
+            "node": "Tavily Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tavily Search": {
+      "main": [
+        [
+          {
+            "node": "Combine Search Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Search Results": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Parse & Validate Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Validate Report": {
+      "main": [
+        [
+          {
+            "node": "Save Report to FastAPI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "c644376e-c7b0-4ae2-9a86-b19d5b2d1d97",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "4c3a6c706e83b8880a84e0627629de96265d1f0f46438bf24b0918b9b5387fc4"
+  },
+  "nodeGroups": [],
+  "id": "PqWtP62Melo4QTaE",
+  "tags": []
+}
