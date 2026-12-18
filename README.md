@@ -86,8 +86,8 @@ competitive-analysis/
 Clone the repository:
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
-cd competitive-analysis
+git clone https://github.com/NishantK1997/competitive-analysis-system.git
+cd competitive-analysis-system
 ```
 
 Create a virtual environment:
